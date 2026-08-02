@@ -76,6 +76,10 @@ class LocationUpdatesService : Service() {
         var UPDATE_INTERVAL_IN_MILLISECONDS: Long = 1000
         var FASTEST_UPDATE_INTERVAL_IN_MILLISECONDS = UPDATE_INTERVAL_IN_MILLISECONDS / 2
         private const val NOTIFICATION_ID = 12345678
+        // GNSS fixes with a worse horizontal accuracy estimate than this are
+        // discarded (not stored in the track db, not broadcast) — multipath
+        // spikes near shorelines otherwise end up as zigzags in saved tracks.
+        private const val MAX_ACCURACY_METERS = 50.0f
         private lateinit var broadcastReceiver: BroadcastReceiver
 
         private const val STOP_SERVICE = "stop_service"
@@ -224,6 +228,12 @@ class LocationUpdatesService : Service() {
     }
 
     private fun onNewLocation(location: Location) {
+        // Fixes without an accuracy estimate are kept: hasAccuracy() == false
+        // does not imply an invalid position, and rejecting them could silence
+        // tracking entirely on devices that never report accuracy.
+        if (location.hasAccuracy() && location.accuracy > MAX_ACCURACY_METERS) {
+            return
+        }
         mLocation = location
         val db = dbHelper?.writableDatabase
         val values = ContentValues().apply {
