@@ -1,3 +1,7 @@
+### 0.17.0
+
+- Discard GNSS fixes with horizontal accuracy worse than 50 m (or invalid, i.e. negative `horizontalAccuracy` on iOS) before writing them to the track database, on both Android and iOS. Multipath spikes were previously recorded unconditionally and showed up as zigzags in saved tracks.
+
 ### 0.13.0
 
 - Android upgrade and location running indicator [#196](https://github.com/Almoullim/background_location/pull/196)

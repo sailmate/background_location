@@ -6,6 +6,10 @@ import SQLite
 public class SwiftBackgroundLocationPlugin: NSObject, FlutterPlugin, CLLocationManagerDelegate {
     static var locationManager: CLLocationManager?
     static var channel: FlutterMethodChannel?
+    // GNSS fixes with a worse horizontal accuracy estimate than this are
+    // discarded before being stored in the track db — multipath spikes near
+    // shorelines otherwise end up as zigzags in saved tracks.
+    static let maxAccuracyMeters = 50.0
 
     public static func register(with registrar: FlutterPluginRegistrar) {
         let instance = SwiftBackgroundLocationPlugin()
@@ -69,6 +73,12 @@ public class SwiftBackgroundLocationPlugin: NSObject, FlutterPlugin, CLLocationM
             let stmt = try db.prepare("INSERT INTO tracks (lat, lon, speed) VALUES (?, ?, ?)")
 
             for location in locations {
+                // horizontalAccuracy < 0 means the fix is invalid (Apple docs),
+                // so it must be rejected explicitly — a plain `> max` check
+                // would let invalid fixes straight through.
+                if location.horizontalAccuracy < 0 || location.horizontalAccuracy > SwiftBackgroundLocationPlugin.maxAccuracyMeters {
+                    continue
+                }
                 try stmt.run(location.coordinate.latitude, location.coordinate.longitude, location.speed)
             }
             let transformedLocations = locations.map {(location) -> [String : Any] in
