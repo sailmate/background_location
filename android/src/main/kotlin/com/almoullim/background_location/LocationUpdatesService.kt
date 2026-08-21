@@ -18,16 +18,49 @@ import com.google.android.gms.location.*
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.common.*
 
+// The same file is also opened by the Flutter side (sqflite) with the same
+// schema version. Both sides create the table and add missing columns
+// idempotently, so it does not matter which one opens the file first.
 class TrackDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
-        Log.d("background location","Database on create")
+        Log.d("background location", "Database on create")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS tracks(" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "lat REAL NOT NULL, lon REAL NOT NULL, speed REAL, ts INTEGER)"
+        )
     }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        Log.d("background location", "Database on upgrade")
+        Log.d("background location", "Database on upgrade $oldVersion -> $newVersion")
+        // v2: fix time in epoch milliseconds.
+        addColumnIfMissing(db, "ts", "INTEGER")
     }
+
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        // The Flutter side may have created the table at the old shape before
+        // this helper ever saw the file; make sure the column is there.
+        addColumnIfMissing(db, "ts", "INTEGER")
+    }
+
+    // Never throw on a version mismatch: an older app build opening a newer
+    // file must keep recording rather than crash the service.
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        Log.d("background location", "Database on downgrade $oldVersion -> $newVersion (ignored)")
+    }
+
+    private fun addColumnIfMissing(db: SQLiteDatabase, column: String, type: String) {
+        try {
+            db.execSQL("ALTER TABLE tracks ADD COLUMN $column $type")
+        } catch (e: Exception) {
+            // Column already exists (or table not created yet) — both fine.
+        }
+    }
+
     companion object {
         // If you change the database schema, you must increment the database version.
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
         const val DATABASE_NAME = "sailmate_tracks.db"
     }
 }
@@ -240,6 +273,7 @@ class LocationUpdatesService : Service() {
             put("lat", location.getLatitude())
             put("lon", location.getLongitude())
             put("speed", location.getSpeed().toDouble())
+            put("ts", location.getTime())
         }
         val newRowId = db?.insert("tracks", null, values)
         val intent = Intent(ACTION_BROADCAST)
