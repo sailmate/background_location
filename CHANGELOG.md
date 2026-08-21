@@ -1,3 +1,7 @@
+### 0.18.0
+
+- Record the fix time for every track point: new `ts` column (epoch milliseconds) in `sailmate_tracks.db`, written on both Android and iOS. The column is added idempotently on open, so existing databases upgrade in place. Android's `TrackDbHelper` is bumped to schema version 2, now creates the table itself, and ignores downgrades instead of throwing.
+
 ### 0.17.0
 
 - Discard GNSS fixes with horizontal accuracy worse than 50 m (or invalid, i.e. negative `horizontalAccuracy` on iOS) before writing them to the track database, on both Android and iOS. Multipath spikes were previously recorded unconditionally and showed up as zigzags in saved tracks.

@@ -64,13 +64,23 @@ public class SwiftBackgroundLocationPlugin: NSObject, FlutterPlugin, CLLocationM
         return "\(documentsDirectory)/sailmate_tracks.db"
     }
 
+    // The `ts` column (fix time, epoch milliseconds) was added after the
+    // table was first shipped; make sure it exists before the first insert.
+    // Runs once per process; the ALTER fails harmlessly if the column exists.
+    private static var ensuredTsColumn = false
+
+    private func ensureTsColumn(_ db: Connection) {
+        if SwiftBackgroundLocationPlugin.ensuredTsColumn { return }
+        _ = try? db.run("ALTER TABLE tracks ADD COLUMN ts INTEGER")
+        SwiftBackgroundLocationPlugin.ensuredTsColumn = true
+    }
+
     public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         do {
             let db = try Connection(getDocumentsDirectory())
+            ensureTsColumn(db)
 
-            let tracks = Table("tracks")
-
-            let stmt = try db.prepare("INSERT INTO tracks (lat, lon, speed) VALUES (?, ?, ?)")
+            let stmt = try db.prepare("INSERT INTO tracks (lat, lon, speed, ts) VALUES (?, ?, ?, ?)")
 
             for location in locations {
                 // horizontalAccuracy < 0 means the fix is invalid (Apple docs),
@@ -79,7 +89,8 @@ public class SwiftBackgroundLocationPlugin: NSObject, FlutterPlugin, CLLocationM
                 if location.horizontalAccuracy < 0 || location.horizontalAccuracy > SwiftBackgroundLocationPlugin.maxAccuracyMeters {
                     continue
                 }
-                try stmt.run(location.coordinate.latitude, location.coordinate.longitude, location.speed)
+                let ts = Int64(location.timestamp.timeIntervalSince1970 * 1000)
+                try stmt.run(location.coordinate.latitude, location.coordinate.longitude, location.speed, ts)
             }
             let transformedLocations = locations.map {(location) -> [String : Any] in
                 [
